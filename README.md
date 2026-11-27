@@ -68,6 +68,14 @@ echo $form->field($model, 'starts_at')->widget(Yad::class, [
 ```
 
 The model value is read in any form the formatter understands (timestamp, `DateTime`, `Y-m-d H:i:s`, ...).
+Emptying the input clears the hidden input, and invalid text is copied to it as
+typed, so server-side validation rejects it.
+
+### Invalid values
+
+A value is shown as it is, and the picker starts empty, when it is not a real date: `31.02.2025` stays
+`31.02.2025` next to the validation error instead of rolling over to `03.03.2025`. Values in the display or
+submit format are parsed strictly; when the attribute has errors, other text is not reformatted either.
 
 ### Inline calendar
 
@@ -146,6 +154,7 @@ The picker instance is available in JavaScript with `yad.Yad.getInstance('#input
 | `submitFormat` | `false` | See [above](#submitting-a-machine-readable-value) |
 | `theme` | `null` (light) | `light`, `dark` or `auto` (follows the operating system) |
 | `bootstrapTheme` | `false` | Load yad's Bootstrap 5 theme (Bootstrap must be registered before) |
+| `bootstrapAsset` | `null` | Bundle that loads Bootstrap's CSS, so the theme loads after it |
 | `clientOptions` | `[]` | yad options |
 | `clientEvents` | `[]` | DOM event handlers for the input |
 | `containerOptions` | `[]` | HTML attributes of the inline calendar `<div>` |
@@ -160,12 +169,26 @@ that PHP and yad use the same names; numeric formats work without it.
 echo $form->field($model, 'date')->widget(Yad::class, ['bootstrapTheme' => true]);
 ```
 
+The theme reads Bootstrap's CSS variables, so its stylesheet must come after Bootstrap's. Widgets render
+before the layout, which usually registers Bootstrap, so the theme would load first. Name Bootstrap's bundle
+in `bootstrapAsset` to make the theme depend on it:
+
+```php
+echo $form->field($model, 'date')->widget(Yad::class, [
+    'bootstrapTheme' => true,
+    'bootstrapAsset' => yii\bootstrap5\BootstrapAsset::class,
+]);
+```
+
 To use it everywhere, set it once in the container definitions of your config:
 
 ```php
 'container' => [
     'definitions' => [
-        sandritsch91\yii2\yad\Yad::class => ['bootstrapTheme' => true, 'theme' => 'auto'],
+        sandritsch91\yii2\yad\Yad::class => [
+            'bootstrapTheme' => true,
+            'bootstrapAsset' => yii\bootstrap5\BootstrapAsset::class,
+        ],
     ],
 ],
 ```

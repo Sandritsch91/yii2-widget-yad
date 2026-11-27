@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Require yad 1.2.1: emptying the input clears the hidden submit input, and invalid text is copied to it as
+  typed, so server-side validation rejects it.
+- Fix: a value that is not a real date (e.g. `31.02.2025`) was rolled over by PHP and re-rendered as a
+  different, valid date (`03.03.2025`), also in the hidden submit input and the picker. Values in the display
+  or submit format are now parsed strictly; invalid ones are shown as entered and the picker starts empty.
+  When the model attribute has errors, text in other formats is shown as entered as well. A value in the
+  display format is always shown exactly as entered, without time zone conversion.
+- `bootstrapAsset` property: a bundle (e.g. `yii\bootstrap5\BootstrapAsset`) that yad's Bootstrap 5 theme
+  depends on, so the theme loads after Bootstrap even when the widget renders before the layout.
+
 ## 1.1.0 (2026-11-14)
 
 - Require PHP 8.2 and Yii 2.0.49 or later. Properties, parameters and return values are typed: subclasses that

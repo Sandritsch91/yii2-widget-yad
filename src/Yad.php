@@ -2,6 +2,8 @@
 
 namespace sandritsch91\yii2\yad;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use IntlDateFormatter;
 use Yii;
 use yii\base\InvalidConfigException;
@@ -102,9 +104,16 @@ class Yad extends InputWidget
      */
     public ?string $theme = null;
     /**
-     * @var bool whether to load yad's Bootstrap 5 theme. Bootstrap's stylesheet must be registered before.
+     * @var bool whether to load yad's Bootstrap 5 theme. Bootstrap's stylesheet must be registered before,
+     * see [[bootstrapAsset]].
      */
     public bool $bootstrapTheme = false;
+    /**
+     * @var string|null the asset bundle that loads Bootstrap's stylesheet, e.g. `yii\bootstrap5\BootstrapAsset`.
+     * With [[bootstrapTheme]], yad's theme depends on it, so it loads after Bootstrap even when the widget
+     * renders before the layout registers Bootstrap. `null` adds no dependency.
+     */
+    public ?string $bootstrapAsset = null;
     /**
      * @var array options for yad, see https://github.com/Sandritsch91/yad/blob/main/docs/options.md.
      * Use [[\yii\web\JsExpression]] for callbacks such as `onSelect` or `beforeShowDay`.
@@ -151,8 +160,22 @@ class Yad extends InputWidget
         $id = $this->options['id'];
         $dateIcu = $this->resolveIcuPattern($this->dateFormat, 'date');
         $timeIcu = $this->resolveIcuPattern($this->timeFormat, 'time');
+        $submit = $this->getSubmitFormats();
         $value = $this->hasModel() ? Html::getAttributeValue($this->model, $this->attribute) : $this->value;
-        $displayValue = $this->formatValue($value, $dateIcu, $timeIcu, $this->separator);
+
+        $parsed = is_string($value) ? $this->parseStrict($value, $dateIcu, $timeIcu, $this->separator) : null;
+        $valid = true;
+        if ($parsed !== null) {
+            // in the display format already: show it exactly as entered
+            $displayValue = $value;
+            $value = $parsed;
+        } elseif ($this->isValidValue($value, $submit)) {
+            $displayValue = $this->formatValue($value, $dateIcu, $timeIcu, $this->separator);
+        } else {
+            // not a valid date: never show a different one (e.g. 31.02. rolled over to 03.03.)
+            $displayValue = (string)$value;
+            $valid = false;
+        }
 
         $clientOptions = [
             'dateFormat' => FormatConverter::convertDateIcuToJui($dateIcu, 'date', $this->language),
@@ -168,8 +191,7 @@ class Yad extends InputWidget
             $clientOptions['theme'] = $this->theme;
         }
 
-        $submit = $this->getSubmitFormats();
-        $submitValue = $submit === null
+        $submitValue = $submit === null || !$valid
             ? $displayValue
             : $this->formatValue($value, $submit['date'], $submit['time'], $submit['separator']);
         $hiddenId = $this->inline ? $id : "$id-value";
@@ -200,7 +222,7 @@ class Yad extends InputWidget
                 : Html::textInput($this->name, $displayValue, $options);
             $targetId = $id;
         }
-        $this->registerClientScript($targetId, $clientOptions, $this->getDateParts($value));
+        $this->registerClientScript($targetId, $clientOptions, $valid ? $this->getDateParts($value) : null);
 
         return $html;
     }
@@ -328,6 +350,72 @@ class Yad extends InputWidget
     }
 
     /**
+     * Parses a value strictly in a format: it must be a real date and time (no `31.02.` rolling over to
+     * `03.03.`), and formatting it again must give the same text.
+     *
+     * @param string $dateIcu the date pattern, used in [[MODE_DATE]] and [[MODE_DATETIME]]
+     * @param string $timeIcu the time pattern, used in [[MODE_TIME]] and [[MODE_DATETIME]]
+     * @return DateTimeImmutable|null the date in the formatter's time zone, `null` if the value does not match
+     */
+    protected function parseStrict(string $value, string $dateIcu, string $timeIcu, string $separator): ?DateTimeImmutable
+    {
+        if ($value === '') {
+            return null;
+        }
+        $format = match ($this->mode) {
+            self::MODE_DATETIME => FormatConverter::convertDateIcuToPhp($dateIcu, 'date', $this->language)
+                . preg_replace('/./u', '\\\\$0', $separator) // escaped, the separator may hold letters
+                . FormatConverter::convertDateIcuToPhp($timeIcu, 'time', $this->language),
+            self::MODE_TIME => FormatConverter::convertDateIcuToPhp($timeIcu, 'time', $this->language),
+            default => FormatConverter::convertDateIcuToPhp($dateIcu, 'date', $this->language),
+        };
+        $date = DateTimeImmutable::createFromFormat("!$format", $value, new DateTimeZone(Yii::$app->formatter->timeZone));
+        if ($date === false || static::hasParseErrors() || $date->format($format) !== $value) {
+            return null;
+        }
+
+        return $date;
+    }
+
+    /**
+     * Returns whether a value that is not in the display format can be formatted without changing its meaning.
+     *
+     * Timestamps, DateTime objects and values in the [[submitFormat]] are valid. Other text is valid if PHP
+     * parses it without warnings, unless the model attribute has errors: then the value is shown as is.
+     *
+     * @param array|null $submit see [[getSubmitFormats()]]
+     */
+    protected function isValidValue(mixed $value, ?array $submit): bool
+    {
+        if (!is_string($value) || $value === '' || is_numeric($value)) {
+            return true;
+        }
+        if ($submit !== null && $this->parseStrict($value, $submit['date'], $submit['time'], $submit['separator']) !== null) {
+            return true;
+        }
+        if ($this->hasModel() && $this->model->hasErrors($this->attribute)) {
+            return false;
+        }
+        try {
+            new DateTimeImmutable($value);
+        } catch (\Exception) {
+            return false;
+        }
+
+        return !static::hasParseErrors();
+    }
+
+    /**
+     * @return bool whether the last parsing of a date reported warnings or errors
+     */
+    protected static function hasParseErrors(): bool
+    {
+        $errors = DateTimeImmutable::getLastErrors();
+
+        return $errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0);
+    }
+
+    /**
      * Formats a value for the input according to [[mode]]. Values that cannot be parsed are returned as is.
      *
      * @param mixed $value a timestamp, a DateTime or a string the formatter understands
@@ -418,6 +506,12 @@ class Yad extends InputWidget
         $view = $this->getView();
         $bundle = YadAsset::register($view);
         if ($this->bootstrapTheme) {
+            if ($this->bootstrapAsset !== null) {
+                $theme = $view->getAssetManager()->getBundle(YadBootstrap5Asset::class);
+                if (!in_array($this->bootstrapAsset, $theme->depends, true)) {
+                    $theme->depends[] = $this->bootstrapAsset;
+                }
+            }
             YadBootstrap5Asset::register($view);
         }
 
