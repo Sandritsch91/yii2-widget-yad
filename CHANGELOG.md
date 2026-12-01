@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-01)
 
 - Require yad 1.2.1: emptying the input clears the hidden submit input, and invalid text is copied to it as
   typed, so server-side validation rejects it.
