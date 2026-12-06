@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-06)
 
 - **Breaking:** the `submitFormat` property is removed. The visible input is always submitted in the display
   format; convert it with Yii's date validator and its `timestampAttribute`, see the README. Code that
