@@ -6,7 +6,7 @@
   format; convert it with Yii's date validator and its `timestampAttribute`, see the README. Code that
   configures `submitFormat` fails with an unknown property error, and `isValidValue()` no longer takes a
   second parameter.
-- Values in the display or submit format are parsed with Yii's `DateValidator` instead of custom code. With
+- Values in the display format are parsed with Yii's `DateValidator` instead of custom code. With
   ext-intl, formats with month or day names (e.g. `d. MMMM y` → `17. Mai 1991`) are now recognized in any
   language; before, only English names were.
 
