@@ -8,7 +8,6 @@ date, datetime and time picker with a jQuery UI compatible API, 80+ locales, dar
 
 - Formats follow the application's formatter, so the value the picker writes is the value Yii parses
 - The yad locale is picked from the application language (`de-CH` → `de-CH`, `de-DE` → `de`), only that one is loaded
-- Optionally submit a machine-readable value (`2026-11-20 15:45:00`) while the user sees a localized one
 - Popup or inline calendar
 - No jQuery required
 
@@ -52,30 +51,36 @@ echo $form->field($model, 'starts_at')->widget(Yad::class, [
 ]);
 ```
 
-### Submitting a machine-readable value
+### Storing a machine-readable value
 
-By default the visible input is submitted, in the display format (as with `yii\jui\DatePicker`). With
-`submitFormat` the visible input has no `name`; a hidden input is submitted instead:
+The input is submitted in the display format (as with `yii\jui\DatePicker`). Convert it with Yii's date
+validator and its `timestampAttribute`:
 
 ```php
-echo $form->field($model, 'starts_at')->widget(Yad::class, [
-    'mode' => Yad::MODE_DATETIME,
-    'submitFormat' => true,     // yyyy-MM-dd, HH:mm:ss or yyyy-MM-dd HH:mm:ss
-]);
-
-// Or choose the formats (ICU or php:)
-'submitFormat' => ['date' => 'php:Y-m-d', 'time' => 'HH:mm', 'separator' => 'T'],
+public function rules(): array
+{
+    return [
+        ['birthday', 'date', 'timestampAttribute' => 'birthday', 'timestampAttributeFormat' => 'php:Y-m-d'],
+        ['starts_at', 'datetime', 'format' => 'php:d.m.Y H:i', 'timestampAttribute' => 'starts_at',
+            'timestampAttributeFormat' => 'php:Y-m-d H:i:s'],      // in UTC, or leave the format out for a Unix timestamp
+    ];
+}
 ```
 
-The model value is read in any form the formatter understands (timestamp, `DateTime`, `Y-m-d H:i:s`, ...).
-Emptying the input clears the hidden input, and invalid text is copied to it as
-typed, so server-side validation rejects it.
+- `date` and `time` rules use the formatter's `dateFormat` and `timeFormat` by default, like the widget.
+- A `datetime` rule needs `format`: the widget's format is `dateFormat`, `separator` and `timeFormat` put
+  together, not the formatter's `datetimeFormat`.
+- Store dates as dates (`php:Y-m-d`), not as Unix timestamps: a timestamp is a moment, and Yii's formatter
+  shows the midnight UTC of a date as the day before west of UTC.
+
+The model value is read in any form the formatter understands (timestamp, `DateTime`, `Y-m-d H:i:s`, ...), so
+the stored value is shown in the display format again.
 
 ### Invalid values
 
 A value is shown as it is, and the picker starts empty, when it is not a real date: `31.02.2025` stays
-`31.02.2025` next to the validation error instead of rolling over to `03.03.2025`. Values in the display or
-submit format are parsed strictly; when the attribute has errors, other text is not reformatted either.
+`31.02.2025` next to the validation error instead of rolling over to `03.03.2025`. Values in the display
+format are parsed strictly; when the attribute has errors, other text is not reformatted either.
 
 ### Inline calendar
 
@@ -98,7 +103,6 @@ use sandritsch91\yii2\yad\YadRange;
 
 echo $form->field($model, 'start')->widget(YadRange::class, [
     'attributeTo' => 'end',
-    'submitFormat' => true,
     'clientOptions' => ['minDate' => 0, 'numberOfMonths' => 2],
 ]);
 
@@ -151,7 +155,6 @@ The picker instance is available in JavaScript with `yad.Yad.getInstance('#input
 | `dateFormat` | formatter's `dateFormat` | ICU pattern, `php:` format or `short` / `medium` / `long` / `full` |
 | `timeFormat` | formatter's `timeFormat` | Same as `dateFormat`, for the time |
 | `separator` | `' '` | Text between date and time |
-| `submitFormat` | `false` | See [above](#submitting-a-machine-readable-value) |
 | `theme` | `null` (light) | `light`, `dark` or `auto` (follows the operating system) |
 | `bootstrapTheme` | `false` | Load yad's Bootstrap 5 theme (Bootstrap must be registered before) |
 | `bootstrapAsset` | `null` | Bundle that loads Bootstrap's CSS, so the theme loads after it |

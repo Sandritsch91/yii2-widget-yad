@@ -14,8 +14,16 @@ $model = new DynamicModel([
     'from' => '2026-11-20',
     'to' => '2026-11-27',
 ]);
-$model->addRule(['birthday', 'meeting', 'from', 'to'], 'safe');
-$model->load(Yii::$app->request->post());
+$model->addRule(['birthday', 'from', 'to'], 'safe');
+// the submitted text ("20.11.2026 15:00") is stored as "Y-m-d H:i:s" in UTC and shown in the display format again
+$model->addRule('meeting', 'datetime', [
+    'format' => 'php:d.m.Y H:i',
+    'timestampAttribute' => 'meeting',
+    'timestampAttributeFormat' => 'php:Y-m-d H:i:s',
+]);
+if ($model->load(Yii::$app->request->post())) {
+    $model->validate();
+}
 
 $this->beginPage();
 ?>
@@ -49,9 +57,9 @@ $this->beginPage();
         'clientOptions' => ['changeMonth' => true, 'changeYear' => true, 'yearRange' => '1900:c+0']]) ?>
 </div>
 <div class="row">
-    <label for="meeting">Datetime, ISO submitted</label>
+    <label for="meeting">Datetime, stored as Y-m-d H:i:s</label>
     <?= Yad::widget(['model' => $model, 'attribute' => 'meeting', 'mode' => Yad::MODE_DATETIME,
-        'submitFormat' => true, 'options' => ['id' => 'meeting'],
+        'dateFormat' => 'php:d.m.Y', 'timeFormat' => 'php:H:i', 'options' => ['id' => 'meeting'],
         'clientOptions' => ['stepMinute' => 15, 'controlType' => 'select'],
         'clientEvents' => ['change' => 'function (e) { document.getElementById("log").textContent = "change: " + e.target.value; }']]) ?>
     <div id="log"></div>
@@ -66,9 +74,9 @@ $this->beginPage();
         'clientOptions' => ['beforeShowDay' => new JsExpression('yad.Yad.noWeekends'), 'showWeek' => true]]) ?>
 </div>
 <div class="row">
-    <label for="from">Range, ISO submitted</label>
+    <label for="from">Range</label>
     <?= YadRange::widget(['model' => $model, 'attribute' => 'from', 'attributeTo' => 'to',
-        'submitFormat' => true, 'options' => ['id' => 'from'], 'optionsTo' => ['id' => 'to'],
+        'options' => ['id' => 'from'], 'optionsTo' => ['id' => 'to'],
         'clientOptions' => ['numberOfMonths' => 2]]) ?>
 </div>
 <div class="row">

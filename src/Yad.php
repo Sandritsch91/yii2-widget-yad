@@ -6,11 +6,13 @@ use DateTimeImmutable;
 use DateTimeZone;
 use IntlDateFormatter;
 use Yii;
+use yii\base\DynamicModel;
 use yii\base\InvalidConfigException;
 use yii\helpers\ArrayHelper;
 use yii\helpers\FormatConverter;
 use yii\helpers\Html;
 use yii\helpers\Json;
+use yii\validators\DateValidator;
 use yii\web\View;
 use yii\widgets\InputWidget;
 
@@ -23,7 +25,6 @@ use yii\widgets\InputWidget;
  * echo Yad::widget([
  *     'name' => 'meeting',
  *     'mode' => Yad::MODE_DATETIME,
- *     'submitFormat' => true, // submit "yyyy-MM-dd HH:mm:ss", show the localized format
  *     'clientOptions' => ['minDate' => 0, 'stepMinute' => 15],
  * ]);
  * ```
@@ -89,16 +90,6 @@ class Yad extends InputWidget
      */
     public string $separator = ' ';
     /**
-     * @var bool|array submit a machine-readable value instead of the displayed one.
-     *
-     * - `false` (default): the visible input is submitted, in the display format.
-     * - `true`: a hidden input is submitted with `yyyy-MM-dd`, `HH:mm:ss` or `yyyy-MM-dd HH:mm:ss`; the
-     *   visible input has no `name`.
-     * - an array to choose the formats (ICU or `php:`), e.g.
-     *   `['date' => 'php:Y-m-d', 'time' => 'HH:mm', 'separator' => 'T']`.
-     */
-    public bool|array $submitFormat = false;
-    /**
      * @var string|null colour mode: `light`, `dark` or `auto` (follows the operating system).
      * `null` keeps yad's default (light). Has no effect with [[bootstrapTheme]].
      */
@@ -160,7 +151,6 @@ class Yad extends InputWidget
         $id = $this->options['id'];
         $dateIcu = $this->resolveIcuPattern($this->dateFormat, 'date');
         $timeIcu = $this->resolveIcuPattern($this->timeFormat, 'time');
-        $submit = $this->getSubmitFormats();
         $value = $this->hasModel() ? Html::getAttributeValue($this->model, $this->attribute) : $this->value;
 
         $parsed = is_string($value) ? $this->parseStrict($value, $dateIcu, $timeIcu, $this->separator) : null;
@@ -169,7 +159,7 @@ class Yad extends InputWidget
             // in the display format already: show it exactly as entered
             $displayValue = $value;
             $value = $parsed;
-        } elseif ($this->isValidValue($value, $submit)) {
+        } elseif ($this->isValidValue($value)) {
             $displayValue = $this->formatValue($value, $dateIcu, $timeIcu, $this->separator);
         } else {
             // not a valid date: never show a different one (e.g. 31.02. rolled over to 03.03.)
@@ -191,29 +181,16 @@ class Yad extends InputWidget
             $clientOptions['theme'] = $this->theme;
         }
 
-        $submitValue = $submit === null || !$valid
-            ? $displayValue
-            : $this->formatValue($value, $submit['date'], $submit['time'], $submit['separator']);
-        $hiddenId = $this->inline ? $id : "$id-value";
-
-        if ($this->inline || $submit !== null) {
-            $clientOptions['altField'] = '#' . $hiddenId;
-            if ($submit !== null) {
-                $clientOptions['altFormat'] = FormatConverter::convertDateIcuToJui($submit['date'], 'date', $this->language);
-                $clientOptions['altTimeFormat'] = static::convertTimeIcuToYad($submit['time']);
-                $clientOptions['altSeparator'] = $submit['separator'];
-            }
+        if ($this->inline) {
+            $clientOptions['altField'] = '#' . $id;
         }
         $clientOptions = ArrayHelper::merge($clientOptions, $this->clientOptions);
 
         if ($this->inline) {
             $containerOptions = $this->containerOptions;
             $containerOptions['id'] ??= "$id-yad";
-            $html = $this->renderHidden($hiddenId, $submitValue) . Html::tag('div', '', $containerOptions);
+            $html = $this->renderHidden($id, $displayValue) . Html::tag('div', '', $containerOptions);
             $targetId = $containerOptions['id'];
-        } elseif ($submit !== null) {
-            $html = Html::textInput(null, $displayValue, $this->options) . $this->renderHidden($hiddenId, $submitValue);
-            $targetId = $id;
         } else {
             $options = $this->options;
             $options['value'] = $displayValue;
@@ -353,6 +330,9 @@ class Yad extends InputWidget
      * Parses a value strictly in a format: it must be a real date and time (no `31.02.` rolling over to
      * `03.03.`), and formatting it again must give the same text.
      *
+     * Parsing is done by Yii's [[DateValidator]]: with ext-intl it reads localized month and day names,
+     * without it falls back to `DateTime::createFromFormat()`.
+     *
      * @param string $dateIcu the date pattern, used in [[MODE_DATE]] and [[MODE_DATETIME]]
      * @param string $timeIcu the time pattern, used in [[MODE_TIME]] and [[MODE_DATETIME]]
      * @return DateTimeImmutable|null the date in the formatter's time zone, `null` if the value does not match
@@ -362,35 +342,54 @@ class Yad extends InputWidget
         if ($value === '') {
             return null;
         }
-        $format = match ($this->mode) {
-            self::MODE_DATETIME => FormatConverter::convertDateIcuToPhp($dateIcu, 'date', $this->language)
-                . preg_replace('/./u', '\\\\$0', $separator) // escaped, the separator may hold letters
-                . FormatConverter::convertDateIcuToPhp($timeIcu, 'time', $this->language),
-            self::MODE_TIME => FormatConverter::convertDateIcuToPhp($timeIcu, 'time', $this->language),
-            default => FormatConverter::convertDateIcuToPhp($dateIcu, 'date', $this->language),
+        $timeZone = Yii::$app->formatter->timeZone;
+        [$type, $format] = match ($this->mode) {
+            self::MODE_DATETIME => [DateValidator::TYPE_DATETIME, $dateIcu . static::quoteIcuLiteral($separator) . $timeIcu],
+            // a time is parsed on a fixed day: without ext-intl the validator would use today, which differs
+            // from the intl parser and rejects times that do not exist today because of a DST change
+            self::MODE_TIME => [DateValidator::TYPE_DATETIME, "yyyy-MM-dd'T'" . $timeIcu],
+            default => [DateValidator::TYPE_DATE, $dateIcu],
         };
-        $date = DateTimeImmutable::createFromFormat("!$format", $value, new DateTimeZone(Yii::$app->formatter->timeZone));
-        if ($date === false || static::hasParseErrors() || $date->format($format) !== $value) {
+        if ($this->mode === self::MODE_TIME) {
+            $value = '1970-01-01T' . $value;
+        }
+        $validator = new DateValidator([
+            'type' => $type,
+            'format' => $format,
+            'locale' => $this->language,
+            // the formatter's zone for every format: by default the validator uses the application's zone,
+            // and UTC for formats without a time, which can move a date to the previous day when formatted
+            'timeZone' => $timeZone,
+            'defaultTimeZone' => $timeZone,
+            'strictDateFormat' => true,
+            'timestampAttribute' => 'timestamp',
+        ]);
+        $model = new DynamicModel(['value' => $value, 'timestamp' => null]);
+        $validator->validateAttribute($model, 'value');
+        if ($model->hasErrors() || $model->timestamp === null) {
             return null;
         }
 
-        return $date;
+        return (new DateTimeImmutable('@' . $model->timestamp))->setTimezone(new DateTimeZone($timeZone));
+    }
+
+    /**
+     * Quotes text as a literal for an ICU date pattern, e.g. ` um ` becomes `' um '`.
+     */
+    protected static function quoteIcuLiteral(string $text): string
+    {
+        return $text === '' ? '' : "'" . str_replace("'", "''", $text) . "'";
     }
 
     /**
      * Returns whether a value that is not in the display format can be formatted without changing its meaning.
      *
-     * Timestamps, DateTime objects and values in the [[submitFormat]] are valid. Other text is valid if PHP
-     * parses it without warnings, unless the model attribute has errors: then the value is shown as is.
-     *
-     * @param array|null $submit see [[getSubmitFormats()]]
+     * Timestamps and DateTime objects are valid. Other text is valid if PHP parses it without warnings,
+     * unless the model attribute has errors: then the value is shown as is.
      */
-    protected function isValidValue(mixed $value, ?array $submit): bool
+    protected function isValidValue(mixed $value): bool
     {
         if (!is_string($value) || $value === '' || is_numeric($value)) {
-            return true;
-        }
-        if ($submit !== null && $this->parseStrict($value, $submit['date'], $submit['time'], $submit['separator']) !== null) {
             return true;
         }
         if ($this->hasModel() && $this->model->hasErrors($this->attribute)) {
@@ -463,28 +462,7 @@ class Yad extends InputWidget
     }
 
     /**
-     * @return array{date: string, time: string, separator: string}|null ICU patterns and separator, or `null`
-     * when [[submitFormat]] is off
-     */
-    protected function getSubmitFormats(): ?array
-    {
-        if ($this->submitFormat === false) {
-            return null;
-        }
-        $formats = [
-            'date' => 'yyyy-MM-dd',
-            'time' => 'HH:mm:ss',
-            'separator' => ' ',
-            ...(is_array($this->submitFormat) ? $this->submitFormat : []),
-        ];
-        $formats['date'] = $this->resolveIcuPattern($formats['date'], 'date');
-        $formats['time'] = $this->resolveIcuPattern($formats['time'], 'time');
-
-        return $formats;
-    }
-
-    /**
-     * Renders the hidden input that carries the submitted value.
+     * Renders the hidden input that keeps the value of an [[inline]] calendar.
      */
     protected function renderHidden(string $id, string $value): string
     {

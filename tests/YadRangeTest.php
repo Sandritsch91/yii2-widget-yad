@@ -48,20 +48,16 @@ class YadRangeTest extends TestCase
             'valueTo' => '2026-11-20 17:30:00',
             'id' => 'trip',
             'mode' => YadRange::MODE_DATETIME,
-            'submitFormat' => true,
             'optionsTo' => ['placeholder' => 'End'],
             'template' => '<div class="input-group">{from}<span class="input-group-text">–</span>{to}</div>',
         ]);
 
-        $this->assertStringStartsWith('<div class="input-group"><input type="text" id="trip" ', $html);
-        $this->assertStringContainsString('<input type="hidden" id="trip-value" name="from" value="2026-11-20 08:00:00">', $html);
-        $this->assertStringContainsString('<span class="input-group-text">–</span><input type="text" id="trip-to" value="20.11.2026 17:30" placeholder="End"', $html);
-        $this->assertStringContainsString('<input type="hidden" id="trip-to-value" name="to" value="2026-11-20 17:30:00">', $html);
+        $this->assertStringStartsWith('<div class="input-group"><input type="text" id="trip" name="from" value="20.11.2026 08:00"', $html);
+        $this->assertStringContainsString('<span class="input-group-text">–</span><input type="text" id="trip-to" name="to" value="20.11.2026 17:30" placeholder="End"', $html);
 
         $scripts = $this->registeredScripts();
         $this->assertStringContainsString('"showTime":true', $scripts[0]);
         $this->assertStringContainsString('"showTime":true', $scripts[1]);
-        $this->assertStringContainsString('"altField":"#trip-to-value"', $scripts[1]);
         $this->assertStringContainsString('getElementById("trip-to")', $scripts[2]);
     }
 

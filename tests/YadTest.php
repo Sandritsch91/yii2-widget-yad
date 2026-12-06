@@ -86,7 +86,7 @@ class YadTest extends TestCase
         $this->assertSame(['yad.umd.js', 'i18n/de-CH.umd.js'], Yii::$app->view->assetBundles[YadAsset::class]->js);
     }
 
-    public function testModelDatetimeWithSubmitFormat(): void
+    public function testModelDatetime(): void
     {
         $model = new DynamicModel(['start' => '2026-11-20 15:05:00']);
         $model->addRule('start', 'safe');
@@ -94,24 +94,19 @@ class YadTest extends TestCase
             'model' => $model,
             'attribute' => 'start',
             'mode' => Yad::MODE_DATETIME,
-            'submitFormat' => ['separator' => 'T'],
             'options' => ['id' => 'start'],
         ]);
 
-        $this->assertMatchesRegularExpression('/<input type="text" id="start"[^>]*value="20.11.2026 15:05"/', $html);
-        $this->assertStringNotContainsString('type="text" id="start" name=', $html);
         $this->assertMatchesRegularExpression(
-            '/<input type="hidden" id="start-value" name="DynamicModel\[start\]" value="2026-11-20T15:05:00"/',
+            '/<input type="text" id="start" name="DynamicModel\[start\]" value="20.11.2026 15:05"/',
             $html
         );
+        $this->assertStringNotContainsString('type="hidden"', $html);
 
         $js = $this->registeredJs();
         $this->assertStringContainsString('"showTime":true', $js);
         $this->assertStringContainsString('"timeFormat":"HH:mm"', $js);
-        $this->assertStringContainsString('"altField":"#start-value"', $js);
-        $this->assertStringContainsString('"altFormat":"yy-mm-dd"', $js);
-        $this->assertStringContainsString('"altTimeFormat":"HH:mm:ss"', $js);
-        $this->assertStringContainsString('"altSeparator":"T"', $js);
+        $this->assertStringNotContainsString('altField', $js);
         $this->assertStringContainsString('dp.setDate(new Date(2026, 10, 20, 15, 5, 0));', $js);
     }
 
@@ -179,75 +174,133 @@ class YadTest extends TestCase
     }
 
     #[DataProvider('invalidValueProvider')]
-    public function testInvalidValueIsRenderedRaw(string $mode, string $value, bool $submitFormat): void
+    public function testInvalidValueIsRenderedRaw(string $mode, string $value): void
     {
-        $html = Yad::widget(['name' => 'd', 'id' => 'd', 'value' => $value, 'mode' => $mode, 'submitFormat' => $submitFormat]);
+        $html = Yad::widget(['name' => 'd', 'id' => 'd', 'value' => $value, 'mode' => $mode]);
 
-        $this->assertMatchesRegularExpression('/ id="d"[^>]* value="' . preg_quote($value, '/') . '"/', $html);
-        if ($submitFormat) {
-            // the hidden input gets the text as well, so the server rejects it
-            $this->assertStringContainsString('id="d-value" name="d" value="' . $value . '"', $html);
-        }
+        $this->assertMatchesRegularExpression('/ id="d" name="d" value="' . preg_quote($value, '/') . '"/', $html);
         $this->assertStringNotContainsString('setDate', $this->registeredJs());
     }
 
     public static function invalidValueProvider(): array
     {
         return [
-            'overflow date' => [Yad::MODE_DATE, '31.02.2025', false],
-            'overflow date, submit format' => [Yad::MODE_DATE, '31.02.2025', true],
-            'overflow date in submit format' => [Yad::MODE_DATE, '2025-02-31', true],
-            'overflow datetime' => [Yad::MODE_DATETIME, '31.02.2025 10:00', false],
-            'overflow datetime, submit format' => [Yad::MODE_DATETIME, '31.02.2025 10:00', true],
-            'overflow time' => [Yad::MODE_TIME, '24:30', false],
-            'overflow time, submit format' => [Yad::MODE_TIME, '10:75', true],
-            'unparsable date' => [Yad::MODE_DATE, '45.13.2024', false],
-            'unparsable date, submit format' => [Yad::MODE_DATE, '45.13.2024', true],
-            'unparsable datetime' => [Yad::MODE_DATETIME, 'tomorrow-ish', true],
+            'overflow date' => [Yad::MODE_DATE, '31.02.2025'],
+            'overflow ISO date' => [Yad::MODE_DATE, '2025-02-31'],
+            'overflow datetime' => [Yad::MODE_DATETIME, '31.02.2025 10:00'],
+            'overflow ISO datetime' => [Yad::MODE_DATETIME, '2025-02-31T23:15:00'],
+            'overflow time' => [Yad::MODE_TIME, '24:30'],
+            'overflow minutes' => [Yad::MODE_TIME, '10:75'],
+            'unparsable date' => [Yad::MODE_DATE, '45.13.2024'],
+            'unparsable datetime' => [Yad::MODE_DATETIME, 'tomorrow-ish'],
         ];
     }
 
     #[DataProvider('validValueProvider')]
-    public function testValidValue(string $mode, string $value, bool $submitFormat, string $display, ?string $submitted, string $setDate): void
+    public function testValidValue(string $mode, string $value, string $display, string $setDate): void
     {
-        $html = Yad::widget([
-            'name' => 'd',
-            'id' => 'd',
-            'value' => $value,
-            'mode' => $mode,
-            'separator' => ' um ',
-            'submitFormat' => $submitFormat,
-        ]);
+        $html = Yad::widget(['name' => 'd', 'id' => 'd', 'value' => $value, 'mode' => $mode, 'separator' => ' um ']);
 
-        $this->assertMatchesRegularExpression('/ id="d"[^>]* value="' . preg_quote($display, '/') . '"/', $html);
-        if ($submitted !== null) {
-            $this->assertStringContainsString('id="d-value" name="d" value="' . $submitted . '"', $html);
-        }
+        $this->assertMatchesRegularExpression('/ id="d" name="d" value="' . preg_quote($display, '/') . '"/', $html);
         $this->assertStringContainsString("dp.setDate(new Date($setDate));", $this->registeredJs());
     }
 
     public static function validValueProvider(): array
     {
         return [
-            'date' => [Yad::MODE_DATE, '28.02.2025', false, '28.02.2025', null, '2025, 1, 28, 0, 0, 0'],
-            'leap day' => [Yad::MODE_DATE, '29.02.2024', true, '29.02.2024', '2024-02-29', '2024, 1, 29, 0, 0, 0'],
-            'date in the submit format' => [Yad::MODE_DATE, '2025-02-28', true, '28.02.2025', '2025-02-28', '2025, 1, 28, 0, 0, 0'],
-            'lenient date' => [Yad::MODE_DATE, '1.2.2025', false, '01.02.2025', null, '2025, 1, 1, 0, 0, 0'],
-            'datetime' => [Yad::MODE_DATETIME, '28.02.2025 um 23:15', false, '28.02.2025 um 23:15', null, '2025, 1, 28, 23, 15, 0'],
-            'datetime, submit format' => [Yad::MODE_DATETIME, '28.02.2025 um 23:15', true, '28.02.2025 um 23:15', '2025-02-28 23:15:00', '2025, 1, 28, 23, 15, 0'],
-            'time' => [Yad::MODE_TIME, '07:05', false, '07:05', null, '1970, 0, 1, 7, 5, 0'],
-            'time, submit format' => [Yad::MODE_TIME, '07:05', true, '07:05', '07:05:00', '1970, 0, 1, 7, 5, 0'],
+            'date' => [Yad::MODE_DATE, '28.02.2025', '28.02.2025', '2025, 1, 28, 0, 0, 0'],
+            'leap day' => [Yad::MODE_DATE, '29.02.2024', '29.02.2024', '2024, 1, 29, 0, 0, 0'],
+            'ISO date' => [Yad::MODE_DATE, '2025-02-28', '28.02.2025', '2025, 1, 28, 0, 0, 0'],
+            'lenient date' => [Yad::MODE_DATE, '1.2.2025', '01.02.2025', '2025, 1, 1, 0, 0, 0'],
+            'datetime' => [Yad::MODE_DATETIME, '28.02.2025 um 23:15', '28.02.2025 um 23:15', '2025, 1, 28, 23, 15, 0'],
+            'ISO datetime' => [Yad::MODE_DATETIME, '2025-02-28T23:15:00', '28.02.2025 um 23:15', '2025, 1, 28, 23, 15, 0'],
+            'time' => [Yad::MODE_TIME, '07:05', '07:05', '1970, 0, 1, 7, 5, 0'],
+            'timestamp' => [Yad::MODE_DATETIME, '1740784500', '28.02.2025 um 23:15', '2025, 1, 28, 23, 15, 0'],
         ];
     }
 
     public function testDisplayValueIsNotShiftedByTimeZones(): void
     {
         $this->mockApplication(['timeZone' => 'Europe/Zurich', 'components' => ['formatter' => ['timeZone' => 'Europe/Zurich']]]);
-        $html = Yad::widget(['name' => 'd', 'id' => 'd', 'value' => '28.02.2025 23:15', 'mode' => Yad::MODE_DATETIME, 'submitFormat' => true]);
+        $html = Yad::widget(['name' => 'd', 'id' => 'd', 'value' => '28.02.2025 23:15', 'mode' => Yad::MODE_DATETIME]);
 
-        $this->assertStringContainsString('id="d" value="28.02.2025 23:15"', $html);
-        $this->assertStringContainsString('id="d-value" name="d" value="2025-02-28 23:15:00"', $html);
+        $this->assertStringContainsString('id="d" name="d" value="28.02.2025 23:15"', $html);
         $this->assertStringContainsString('dp.setDate(new Date(2025, 1, 28, 23, 15, 0));', $this->registeredJs());
+    }
+
+    /**
+     * The formatter's zone differs from the application's, west and east of UTC. A value in the display format
+     * is wall-clock time in the formatter's zone and must come out unchanged: a date parsed at UTC midnight
+     * would show the previous day in Los Angeles.
+     */
+    #[DataProvider('timeZoneProvider')]
+    public function testDisplayValueInFormatterTimeZone(string $appZone, string $formatterZone, string $mode, string $value, string $setDate): void
+    {
+        $this->mockApplication(['timeZone' => $appZone, 'components' => ['formatter' => ['timeZone' => $formatterZone]]]);
+        $html = Yad::widget(['name' => 'd', 'id' => 'd', 'value' => $value, 'mode' => $mode]);
+
+        $this->assertStringContainsString('id="d" name="d" value="' . $value . '"', $html);
+        $this->assertStringContainsString("dp.setDate(new Date($setDate));", $this->registeredJs());
+    }
+
+    public static function timeZoneProvider(): array
+    {
+        return [
+            'date, west' => ['Pacific/Auckland', 'America/Los_Angeles', Yad::MODE_DATE, '01.03.2025', '2025, 2, 1, 0, 0, 0'],
+            'date, east' => ['America/Los_Angeles', 'Pacific/Auckland', Yad::MODE_DATE, '01.03.2025', '2025, 2, 1, 0, 0, 0'],
+            'datetime, west' => ['Pacific/Auckland', 'America/Los_Angeles', Yad::MODE_DATETIME, '01.03.2025 00:30', '2025, 2, 1, 0, 30, 0'],
+            'datetime, east' => ['America/Los_Angeles', 'Pacific/Auckland', Yad::MODE_DATETIME, '01.03.2025 23:30', '2025, 2, 1, 23, 30, 0'],
+            'time, west' => ['Pacific/Auckland', 'America/Los_Angeles', Yad::MODE_TIME, '00:30', '1970, 0, 1, 0, 30, 0'],
+        ];
+    }
+
+    /**
+     * The README's way to store a machine-readable value: Yii's date validator converts the submitted text,
+     * and the widget shows the stored value as the same text again. Values with a time are stored in UTC
+     * (the validator's `timestampAttributeTimeZone`), dates as calendar dates.
+     */
+    #[DataProvider('timestampRuleProvider')]
+    public function testTimestampRuleRoundTrip(string $zone, string $mode, array $rule, string $submitted, mixed $stored): void
+    {
+        $this->mockApplication(['timeZone' => $zone, 'components' => ['formatter' => ['timeZone' => $zone]]]);
+        $model = new DynamicModel(['value' => $submitted]);
+        $model->addRule('value', array_shift($rule), $rule);
+
+        $this->assertTrue($model->validate(), implode(' ', $model->getErrorSummary(true)));
+        $this->assertSame($stored, $model->value);
+
+        $html = Yad::widget(['model' => $model, 'attribute' => 'value', 'mode' => $mode, 'options' => ['id' => 'v']]);
+        $this->assertStringContainsString('id="v" name="DynamicModel[value]" value="' . $submitted . '"', $html);
+    }
+
+    public static function timestampRuleProvider(): array
+    {
+        $date = ['date', 'timestampAttribute' => 'value', 'timestampAttributeFormat' => 'php:Y-m-d'];
+        $datetime = ['datetime', 'format' => 'php:d.m.Y H:i', 'timestampAttribute' => 'value', 'timestampAttributeFormat' => 'php:Y-m-d H:i:s'];
+        $unix = ['datetime', 'format' => 'php:d.m.Y H:i', 'timestampAttribute' => 'value'];
+        $time = ['time', 'timestampAttribute' => 'value', 'timestampAttributeFormat' => 'php:H:i:s'];
+
+        return [
+            'date, UTC' => ['UTC', Yad::MODE_DATE, $date, '01.03.2025', '2025-03-01'],
+            'date, west' => ['America/Los_Angeles', Yad::MODE_DATE, $date, '01.03.2025', '2025-03-01'],
+            'date, east' => ['Pacific/Auckland', Yad::MODE_DATE, $date, '01.03.2025', '2025-03-01'],
+            'datetime, west' => ['America/Los_Angeles', Yad::MODE_DATETIME, $datetime, '01.03.2025 23:30', '2025-03-02 07:30:00'],
+            'datetime, east' => ['Pacific/Auckland', Yad::MODE_DATETIME, $datetime, '01.03.2025 00:30', '2025-02-28 11:30:00'],
+            'datetime as timestamp, east' => ['Pacific/Auckland', Yad::MODE_DATETIME, $unix, '01.03.2025 00:30', 1740742200],
+            'time' => ['UTC', Yad::MODE_TIME, $time, '00:30', '00:30:00'],
+        ];
+    }
+
+    public function testLocalizedMonthNames(): void
+    {
+        if (!extension_loaded('intl')) {
+            $this->markTestSkipped('Month names other than English are parsed with ext-intl only.');
+        }
+        $this->mockApplication(['language' => 'de']);
+        $html = Yad::widget(['name' => 'd', 'id' => 'd', 'value' => '17. Mai 1991', 'dateFormat' => 'd. MMMM y']);
+
+        $this->assertStringContainsString('id="d" name="d" value="17. Mai 1991"', $html);
+        $this->assertStringContainsString('dp.setDate(new Date(1991, 4, 17, 0, 0, 0));', $this->registeredJs());
     }
 
     public function testModelWithErrors(): void
@@ -268,15 +321,6 @@ class YadTest extends TestCase
 
         $this->assertStringContainsString('value="28.02.2025"', $html);
         $this->assertStringContainsString('dp.setDate(new Date(2025, 1, 28, 0, 0, 0));', $this->registeredJs());
-
-        // so is the submitted machine-readable value
-        $this->mockApplication();
-        $model = new DynamicModel(['date' => '2025-02-28']);
-        $model->addError('date', 'Too early.');
-        $html = Yad::widget(['model' => $model, 'attribute' => 'date', 'submitFormat' => true, 'options' => ['id' => 'date']]);
-
-        $this->assertStringContainsString('id="date" value="28.02.2025"', $html);
-        $this->assertStringContainsString('id="date-value" name="DynamicModel[date]" value="2025-02-28"', $html);
     }
 
     public function testBootstrapAsset(): void

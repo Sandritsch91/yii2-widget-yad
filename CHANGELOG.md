@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** the `submitFormat` property is removed. The visible input is always submitted in the display
+  format; convert it with Yii's date validator and its `timestampAttribute`, see the README. Code that
+  configures `submitFormat` fails with an unknown property error, and `isValidValue()` no longer takes a
+  second parameter.
+- Values in the display or submit format are parsed with Yii's `DateValidator` instead of custom code. With
+  ext-intl, formats with month or day names (e.g. `d. MMMM y` → `17. Mai 1991`) are now recognized in any
+  language; before, only English names were.
+
 ## 1.2.0 (2026-12-01)
 
 - Require yad 1.2.1: emptying the input clears the hidden submit input, and invalid text is copied to it as
