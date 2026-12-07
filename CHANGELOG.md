@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-12-07)
 
 - yad locales are found by their file instead of a built-in list, so new yad locales work without an update.
   The `Yad::LOCALES` constant is removed.
