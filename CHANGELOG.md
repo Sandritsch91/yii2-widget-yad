@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- yad locales are found by their file instead of a built-in list, so new yad locales work without an update.
+  The `Yad::LOCALES` constant is removed.
+
 ## 1.3.0 (2026-12-06)
 
 - **Breaking:** the `submitFormat` property is removed. The visible input is always submitted in the display

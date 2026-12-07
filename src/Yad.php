@@ -40,19 +40,8 @@ class Yad extends InputWidget
     public const MODE_TIME = 'time';
 
     /**
-     * Locales shipped by yad as `dist/i18n/<key>.umd.js`. English is built in and needs no file.
-     */
-    public const LOCALES = [
-        'af', 'ar', 'az', 'be', 'bg', 'bn', 'bs', 'ca', 'cs', 'cy', 'da', 'de', 'de-AT', 'de-CH', 'el',
-        'en-AU', 'en-CA', 'en-GB', 'en-IE', 'en-IN', 'en-NZ', 'en-ZA', 'eo', 'es', 'es-AR', 'es-MX', 'et',
-        'eu', 'fa', 'fi', 'fil', 'fo', 'fr', 'fr-BE', 'fr-CA', 'fr-CH', 'ga', 'gl', 'he', 'hi', 'hr', 'hu',
-        'hy', 'id', 'is', 'it', 'it-CH', 'ja', 'ka', 'kk', 'ko', 'lt', 'lv', 'mk', 'ms', 'nb', 'nl', 'nl-BE',
-        'nn', 'pl', 'pt', 'pt-BR', 'ro', 'ru', 'sk', 'sl', 'sq', 'sr', 'sr-Latn', 'sv', 'sw', 'ta', 'th',
-        'tr', 'uk', 'ur', 'uz', 'vi', 'zh-CN', 'zh-HK', 'zh-TW',
-    ];
-
-    /**
-     * Locale keys of yad that have no file of their own.
+     * Languages whose yad locale has a different key. Other keys are the names of the files in
+     * `dist/i18n/<key>.umd.js`; English is built in and has none.
      */
     public const LOCALE_ALIASES = [
         'no' => 'nb',
@@ -217,7 +206,7 @@ class Yad extends InputWidget
     /**
      * Returns the yad locale keys for a language, most specific first: `de-CH` gives `['de-CH', 'de']`.
      *
-     * @return string[] empty for English (built in) and unknown languages
+     * @return string[] empty for English (built in) and languages yad has no locale for
      */
     public static function resolveLocales(string $language): array
     {
@@ -240,7 +229,8 @@ class Yad extends InputWidget
         $keys = [];
         foreach ($candidates as $key) {
             $key = self::LOCALE_ALIASES[$key] ?? $key;
-            if (in_array($key, self::LOCALES, true) && !in_array($key, $keys, true)) {
+            // English is built in, its file only repeats the defaults
+            if ($key !== 'en' && !in_array($key, $keys, true) && is_file(Yii::getAlias("@npm/sandritsch91--yad/dist/i18n/$key.umd.js"))) {
                 $keys[] = $key;
             }
         }

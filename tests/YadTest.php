@@ -40,13 +40,6 @@ class YadTest extends TestCase
         ];
     }
 
-    public function testEveryLocaleHasAFile(): void
-    {
-        foreach (Yad::LOCALES as $key) {
-            $this->assertFileExists(Yii::getAlias("@npm/sandritsch91--yad/dist/i18n/$key.umd.js"));
-        }
-    }
-
     #[DataProvider('timeFormatProvider')]
     public function testConvertTimeIcuToYad(string $icu, string $expected): void
     {
